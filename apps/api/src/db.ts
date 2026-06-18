@@ -1,0 +1,13 @@
+import mongoose from 'mongoose';
+import { env } from './env';
+import { logger } from './logger';
+
+export async function connectMongo(): Promise<void> {
+  mongoose.set('strictQuery', true);
+  await mongoose.connect(env.MONGODB_URI);
+  logger.info('MongoDB conectado');
+}
+
+export async function disconnectMongo(): Promise<void> {
+  await mongoose.disconnect();
+}

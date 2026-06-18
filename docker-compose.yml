@@ -1,0 +1,107 @@
+# ============================================================
+#  AutoFlow v3 — docker-compose para Hostinger Docker Manager (metodo "Compose URL")
+#
+#  A api e BUILDADA pela propria Hostinger a partir deste repositorio (igual ao
+#  fluxo que ja funcionou no WhatsApp Scheduler). Sem GitHub Actions, sem GHCR,
+#  sem tornar pacote publico.
+#
+#  IMPLANTAR:
+#    1. Suba este repositorio no GitHub (docker-compose.yml na RAIZ).
+#    2. Painel -> Gerenciador Docker -> Compose -> URL.
+#    3. Cole a URL do docker-compose.yml e um Nome do projeto unico.
+#    4. Implantar. A Hostinger clona o repo, builda a api e sobe a stack.
+#  Nenhuma variavel a configurar: o segredo e a senha de admin sao gerados no
+#  1o boot (a senha aparece em:  docker logs afv3_api).
+#
+#  Containers usam prefixo "afv3_" para nao conflitar com outros projetos da VPS.
+# ============================================================
+
+services:
+  mongo:
+    image: mongo:7
+    container_name: afv3_mongo
+    restart: unless-stopped
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - afv3_mongo_data:/data/db
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  mongo-init:
+    image: mongo:7
+    container_name: afv3_mongo_init
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: "no"
+    command:
+      - mongosh
+      - --host
+      - mongo:27017
+      - --quiet
+      - --eval
+      - |
+        try { rs.status() } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }) }
+        var ok = false;
+        for (var i = 0; i < 30 && !ok; i++) { try { ok = db.hello().isWritablePrimary === true } catch (e) {} if (!ok) sleep(1000); }
+        if (!ok) { print('[mongo-init] primary nao ficou pronto'); quit(1); }
+        print('[mongo-init] replica set pronto');
+
+  redis:
+    image: redis:7-alpine
+    container_name: afv3_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - afv3_redis_data:/data
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    # Buildada pela Hostinger a partir deste repo (sem imagem externa).
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: afv3_api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      TZ: America/Sao_Paulo
+      LOG_LEVEL: info
+      MONGODB_URI: mongodb://mongo:27017/autoflow?replicaSet=rs0&directConnection=true
+      REDIS_URL: redis://redis:6379
+      WEB_ORIGIN: "*"
+      AUTH_STRATEGY: bearer
+      JWT_EXPIRES_IN: 12h
+      DATA_DIR: /data
+    volumes:
+      - afv3_api_data:/data # segredo + jwt persistidos aqui
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    mem_limit: 512m
+    ports:
+      - "4091:3000" # painel/health temporario; ajuste se 4091 ja estiver em uso
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+volumes:
+  afv3_mongo_data:
+  afv3_redis_data:
+  afv3_api_data:

@@ -1,0 +1,24 @@
+# deps & build
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# env (NUNCA commitar)
+.env
+.env.local
+.env.*.local
+
+# logs
+*.log
+npm-debug.log*
+
+# >>> sessao do WhatsApp — NUNCA commitar (perder = reparear) <<<
+apps/wa-gateway/session/
+**/auth_info_baileys/
+**/baileys_store*.json
+
+# sistema
+.DS_Store
+Thumbs.db
